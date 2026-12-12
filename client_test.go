@@ -730,6 +730,50 @@ func TestClient_RetriesHandleRequestBodies(t *testing.T) {
 	}
 }
 
+func TestClient_RetriesResendRequestBody(t *testing.T) {
+	setup()
+	defer teardown()
+
+	var bodies []string
+
+	mux.HandleFunc("/test", func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		b, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		bodies = append(bodies, string(b))
+
+		w.Header().Set("Content-Type", "application/json")
+		if len(bodies) == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+		} else {
+			w.WriteHeader(http.StatusCreated)
+		}
+		w.Write([]byte(`{"empty":"object"}`))
+	})
+
+	client := NewClient("foo",
+		WithAPIEndpoint(server.URL),
+		WithRetryPolicy(2, 1),
+	)
+
+	resp, err := client.do(context.Background(), "POST", "/test", strings.NewReader("some data\n"), nil)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	defer resp.Body.Close()
+
+	if len(bodies) != 2 {
+		t.Fatalf("expected 2 attempts, got %d", len(bodies))
+	}
+	for i, got := range bodies {
+		if got != "some data\n" {
+			t.Errorf("attempt %d: request body = %q, want %q", i+1, got, "some data\n")
+		}
+	}
+}
+
 func TestClient_RetriesOnVariousConditions(t *testing.T) {
 	tests := []struct {
 		name             string

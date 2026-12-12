@@ -638,10 +638,26 @@ func (c *Client) doWithEndpoint(
 	var resp *http.Response
 	var respErr error
 
+	// Read the body once so that every retry can send it again; a plain
+	// io.Reader is exhausted after the first attempt.
+	var payload []byte
+	if body != nil {
+		var err error
+		payload, err = io.ReadAll(body)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read request body: %w", err)
+		}
+	}
+
 	// Attempt with optional retries
 	for attempt := 0; ; attempt++ {
 		// Build a new request for each atempt.
-		req, err := http.NewRequestWithContext(ctx, method, endpoint+path, body)
+		var reqBody io.Reader
+		if body != nil {
+			reqBody = bytes.NewReader(payload)
+		}
+
+		req, err := http.NewRequestWithContext(ctx, method, endpoint+path, reqBody)
 		if err != nil {
 			return nil, fmt.Errorf("failed to build request: %w", err)
 		}
